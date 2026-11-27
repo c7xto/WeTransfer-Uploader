@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 328" width="760" height="328" role="img" aria-label="Demo: sign in, preview, then get a link">
+<style>
+text{font:14px ui-monospace,SFMono-Regular,Consolas,Menlo,monospace}
+.l0{animation:k0 12s infinite}@keyframes k0{0%,1%{opacity:0}2%,96%{opacity:1}100%{opacity:0}}.l1{animation:k1 12s infinite}@keyframes k1{0%,9%{opacity:0}10%,96%{opacity:1}100%{opacity:0}}.l2{animation:k2 12s infinite}@keyframes k2{0%,19%{opacity:0}20%,96%{opacity:1}100%{opacity:0}}.l3{animation:k3 12s infinite}@keyframes k3{0%,27%{opacity:0}28%,96%{opacity:1}100%{opacity:0}}.l4{animation:k4 12s infinite}@keyframes k4{0%,33%{opacity:0}34%,96%{opacity:1}100%{opacity:0}}.l5{animation:k5 12s infinite}@keyframes k5{0%,45%{opacity:0}46%,96%{opacity:1}100%{opacity:0}}.l6{animation:k6 12s infinite}@keyframes k6{0%,55%{opacity:0}56%,96%{opacity:1}100%{opacity:0}}.l7{animation:k7 12s infinite}@keyframes k7{0%,83%{opacity:0}84%,96%{opacity:1}100%{opacity:0}}
+.track{animation:kt 12s infinite}
+.bar{transform-origin:24px 0;animation:kb 12s infinite linear}
+@keyframes kt{0%,57%{opacity:0}58%,96%{opacity:1}100%{opacity:0}}
+@keyframes kb{0%,58%{transform:scaleX(0);opacity:0}59%{opacity:1}82%,96%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect width="760" height="328" rx="12" fill="#0d1117"/>
+<circle cx="24" cy="24" r="6" fill="#ff5f57"/><circle cx="44" cy="24" r="6" fill="#febc2e"/><circle cx="64" cy="24" r="6" fill="#28c840"/>
+<text x="380" y="29" text-anchor="middle" fill="#6e7681">wetransfer-uploader (example)</text>
+<line x1="0" y1="46" x2="760" y2="46" stroke="#21262d"/>
+<text class="l0" x="24" y="74" fill="#e6edf3">$ python wetransfer_upload.py login</text>
+<text class="l1" x="24" y="98" fill="#8b949e">Sign in in the window that opened, then close the window.</text>
+<text class="l2" x="24" y="134" fill="#e6edf3">$ python wetransfer_upload.py upload plans.pdf --title "Plans v1"</text>
+<text class="l3" x="24" y="158" fill="#8b949e">File: plans.pdf  (84.2 MB)</text>
+<text class="l4" x="24" y="182" fill="#d29922">Preview only: files attached, no link requested.</text>
+<text class="l5" x="24" y="218" fill="#e6edf3">$ python wetransfer_upload.py upload plans.pdf --title "Plans v1" --get-link</text>
+<text class="l6" x="24" y="242" fill="#8b949e">Uploading. Keep this command running.</text>
+<text class="l7" x="24" y="302" fill="#3fb950">Link: https://we.tl/t-EXAMPLE123</text>
+<rect class="track" x="24" y="262" width="420" height="10" rx="5" fill="#21262d"/>
+<rect class="bar" x="24" y="262" width="420" height="10" rx="5" fill="#388bfd"/>
+</svg>
