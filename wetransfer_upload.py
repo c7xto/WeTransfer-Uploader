@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Upload files to WeTransfer by driving your own signed-in browser window.
+"""Upload files and folders to WeTransfer by driving your own signed-in browser window.
 
 Unofficial tool, not affiliated with WeTransfer.
 
   login    open a window so you can sign in (the session is kept in a local profile)
-  upload   attach files and set a title; nothing is sent unless --get-link is given
+  upload   attach files or folders and set a title; nothing is sent unless --get-link is given
   inspect  list the page's controls, to fix selectors when the site changes
 """
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -37,6 +39,9 @@ BROWSER_PATHS = [
     "/usr/bin/chromium",
 ]
 
+# Clutter that Windows, macOS and Office leave inside folders. Skipped inside folders only.
+SYSTEM_FILES = {"thumbs.db", "ehthumbs.db", "desktop.ini", ".ds_store"}
+
 CONTROLS_JS = """() => Array.from(document.querySelectorAll('input,textarea,button,[role=button]')).map(e =>
   [e.tagName, e.type || '', e.name || '', e.id || '', e.getAttribute('data-testid') || '',
    (e.getAttribute('aria-label') || e.placeholder || e.innerText || '').trim().slice(0, 40)].join(' | '))"""
@@ -60,17 +65,61 @@ def find_browser(explicit=None):
     return None
 
 
-def check_files(paths):
-    files = [Path(p).resolve() for p in paths]
-    for f in files:
-        if not f.is_file():
-            raise UploadError(f"File not found: {f}")
-        if f.stat().st_size == 0:
-            raise UploadError(f"File is empty: {f}")
-    names = [f.name for f in files]
+def is_system_file(path):
+    return path.name.lower() in SYSTEM_FILES or path.name.startswith("~$")
+
+
+def scan_folder(folder):
+    """Return (files to send, system files to leave out) for a folder and its sub-folders."""
+    keep, skipped = [], []
+    for root, _, names in os.walk(folder):
+        for name in sorted(names):
+            path = Path(root) / name
+            (skipped if is_system_file(path) else keep).append(path)
+    if not keep:
+        raise UploadError(f"Folder has no files to upload: {folder}")
+    empty = [str(p.relative_to(folder)) for p in keep if p.stat().st_size == 0]
+    if empty:
+        raise UploadError(f"Empty files in {folder.name}: {empty}")
+    return keep, skipped
+
+
+def check_paths(paths):
+    """Split the arguments into loose files and folders, and refuse anything unusable."""
+    files, folders = [], []
+    for item in (Path(p).resolve() for p in paths):
+        if item.is_dir():
+            if not item.name:
+                raise UploadError(f"Choose a folder, not a whole drive: {item}")
+            folders.append(item)
+        elif not item.is_file():
+            raise UploadError(f"File not found: {item}")
+        elif item.stat().st_size == 0:
+            raise UploadError(f"File is empty: {item}")
+        else:
+            files.append(item)
+    names = [p.name for p in files + folders]
     if len(set(names)) != len(names):
-        raise UploadError("Two files have the same name.")
-    return files
+        raise UploadError("Two files or folders have the same name.")
+    return files, folders
+
+
+def prepare_folder(folder, staging):
+    """Report a folder. If it holds system files, copy it without them and send the copy."""
+    keep, skipped = scan_folder(folder)
+    size = sum(p.stat().st_size for p in keep)
+    count = f"{len(keep)} file" + ("" if len(keep) == 1 else "s")
+    print(f"Folder: {folder.name}  ({count}, {size / 1_048_576:.1f} MB)")
+    if not skipped:
+        return folder, len(keep)
+    for path in skipped:
+        print(f"  Skipped system file: {path.relative_to(folder)}")
+    copy = Path(staging) / folder.name
+    for path in keep:
+        target = copy / path.relative_to(folder)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    return copy, len(keep)
 
 
 def open_context(playwright, args, headless):
@@ -113,18 +162,42 @@ def page_links(page):
     return set(LINK_RE.findall(page.inner_text("body") + " " + values))
 
 
-def attach(page, files, title, timeout):
-    file_input = page.locator("input[type=file]:not([webkitdirectory])").first
+def file_field(page, selector, timeout, what):
+    field = page.locator(selector).first
     try:
-        file_input.wait_for(state="attached", timeout=timeout * 1000)
+        field.wait_for(state="attached", timeout=timeout * 1000)
     except Exception:
-        raise UploadError("No file field found. Run 'login' first, or 'inspect' if the site changed.")
-    file_input.set_input_files([str(f) for f in files])
-    page.wait_for_timeout(2000)
+        raise UploadError(f"No {what} field found. Run 'login' first, or 'inspect' if the site changed.")
+    return field
+
+
+def not_shown(page, files, folders):
+    """Names the page does not list. A folder must appear with its exact number of items."""
     shown = page.inner_text("body")
     missing = [f.name for f in files if f.name not in shown]
+    for folder, count in folders:
+        number = f"(?:{count}|{count:,})"  # the page may write 1000 as 1,000
+        pattern = re.escape(folder.name) + r"\W+Folder\W+" + number + r"\s+items?\b"
+        if not re.search(pattern, shown):
+            missing.append(f"{folder.name} (folder with {count} items)")
+    return missing
+
+
+def attach(page, files, folders, title, timeout):
+    for folder, _ in folders:
+        file_field(page, "input[type=file][webkitdirectory]", timeout, "folder").set_input_files(str(folder))
+        page.wait_for_timeout(2000)
+    if files:
+        file_field(page, "input[type=file]:not([webkitdirectory])", timeout, "file").set_input_files(
+            [str(f) for f in files])
+    deadline = time.monotonic() + timeout
+    page.wait_for_timeout(2000)
+    missing = not_shown(page, files, folders)
+    while missing and time.monotonic() < deadline:
+        page.wait_for_timeout(1000)
+        missing = not_shown(page, files, folders)
     if missing:
-        raise UploadError(f"The page does not show these file names in full: {missing}")
+        raise UploadError(f"The page does not show these in full: {missing}")
     if title:
         field = page.get_by_placeholder(TITLE_FIELD).or_(page.get_by_label(TITLE_FIELD)).first
         try:
@@ -166,22 +239,26 @@ def get_link(page, wait_minutes):
 def run_upload(args):
     from playwright.sync_api import sync_playwright
 
-    files = check_files(args.files)
+    files, folders = check_paths(args.files)
     for f in files:
         print(f"File: {f.name}  ({f.stat().st_size / 1_048_576:.1f} MB)")
-    with sync_playwright() as p:
+    # The staging copies must stay on disk until the upload has finished.
+    with tempfile.TemporaryDirectory(prefix="wt-") as staging, sync_playwright() as p:
+        folders = [prepare_folder(folder, Path(staging) / str(i)) for i, folder in enumerate(folders)]
         context = open_context(p, args, headless=not args.show)
         try:
             page = fresh_page(context)
             page.goto(args.url, timeout=90000)
             try:
-                attach(page, files, args.title, args.page_timeout)
+                attach(page, files, folders, args.title, args.page_timeout)
                 ensure_link_mode(page)
+                if folders:  # filling the title scrolls the list; show the folders again for the picture
+                    page.get_by_text(folders[0][0].name, exact=True).first.scroll_into_view_if_needed()
                 if args.get_link:
                     print("Uploading. Keep this command running.", flush=True)
                     print("Link:", get_link(page, args.wait_minutes))
                 else:
-                    print("Preview only: files attached, no link requested.")
+                    print("Preview only: attached, no link requested.")
             finally:
                 if args.screenshot:
                     page.screenshot(path=args.screenshot)
@@ -214,7 +291,7 @@ def main(argv=None):
     sub.add_parser("login")
     sub.add_parser("inspect")
     up = sub.add_parser("upload")
-    up.add_argument("files", nargs="+")
+    up.add_argument("files", nargs="+", metavar="file_or_folder")
     up.add_argument("--title")
     up.add_argument("--get-link", action="store_true", help="press 'Get a link' (this uploads the files)")
     up.add_argument("--screenshot", help="save a picture of the final page")

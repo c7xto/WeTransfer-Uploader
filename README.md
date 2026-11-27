@@ -16,7 +16,8 @@
 
 ## What it does
 
-- Uploads your files to **your own** WeTransfer account.
+- Uploads your files **and folders** to **your own** WeTransfer account.
+- Keeps sub-folders, so the person receiving can browse them. No zip needed.
 - Sets the title and gives you the `we.tl` link.
 - Runs in the background. You only see a window when you sign in.
 - Never asks for your password. You type it on WeTransfer's own page.
@@ -79,6 +80,24 @@ Wait for the line that starts with `Link:`. Do not stop the command before that.
 ```bash
 python wetransfer_upload.py upload "plans.pdf" "photos.zip" --title "Site pack" --get-link
 ```
+
+### A whole folder
+
+```bash
+python wetransfer_upload.py upload "Site Photos" --title "Site photos" --get-link
+```
+
+You can mix folders and single files:
+
+```bash
+python wetransfer_upload.py upload "Site Photos" "summary.xlsx" "letter.pdf" --title "Site pack" --get-link
+```
+
+- Sub-folders are kept.
+- `Thumbs.db`, `desktop.ini`, `.DS_Store` and Office `~$` lock files inside folders are skipped. Your folder is not changed.
+- To skip them, the tool uploads a temporary copy of that folder, so you need free disk space for it.
+- Empty files stop the upload, and the tool names them. Empty sub-folders are not sent.
+- Preview first. The picture shows each folder with its number of items.
 
 ## Options
 
