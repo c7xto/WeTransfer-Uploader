@@ -5,6 +5,7 @@ Unofficial tool, not affiliated with WeTransfer.
 
   login    open a window so you can sign in (the session is kept in a local profile)
   upload   attach files or folders and set a title; nothing is sent unless --get-link is given
+  delete   delete your own transfers by their we.tl links; preview unless --yes is given
   inspect  list the page's controls, to fix selectors when the site changes
 """
 import argparse
@@ -267,6 +268,82 @@ def run_upload(args):
             context.close()
 
 
+DELETE_RE = re.compile(r"^\s*delete", re.I)
+GONE_RE = re.compile(r"deleted|no longer available|expired|not found|doesn.t exist", re.I)
+VISIBLE_ITEMS_JS = """() => Array.from(document.querySelectorAll('[role=menuitem],[role=dialog] button,[role=menu] button'))
+  .filter(e => e.offsetParent !== null).map(e => (e.innerText || e.getAttribute('aria-label') || '').trim())"""
+
+
+def transfer_id(page, link):
+    """Open a share link and return the transfer id from the page it lands on."""
+    page.goto(link, timeout=90000)
+    page.wait_for_timeout(5000)
+    found = re.search(r"/downloads/([0-9a-f]{20,})", page.url)
+    if not found:
+        raise UploadError(f"{link}: no transfer behind this link (already deleted?). Landed on {page.url}")
+    return found.group(1)
+
+
+def open_owner_page(page, link):
+    """Open the owner's page of the transfer and make sure it is the same link."""
+    page.goto(f"{SITE}transfers/sent/{transfer_id(page, link)}", timeout=90000)
+    page.wait_for_timeout(6000)
+    if link not in page_links(page):
+        raise UploadError(f"{link}: not found among your sent transfers (signed in to the right account?).")
+
+
+def delete_one(page, link, confirm):
+    open_owner_page(page, link)
+    # The panel reads: title, "1 file", "40.6 MB", "Sent ... ago".
+    info = re.search(r"([^\n]+)\n\s*(\d[\d,]* files?)\n\s*([\d.,]+ [KMGT]?B)\n\s*(Sent[^\n]*)", page.inner_text("body"))
+    print(f"Transfer: {link}  " + (f"'{info.group(1).strip()}'  ({', '.join(info.groups()[1:])})"
+                                    if info else "(title not read)"))
+    page.get_by_role("button", name="Transfer options menu").click(timeout=10000)
+    page.wait_for_timeout(1500)
+    item = page.get_by_role("menuitem", name=DELETE_RE).or_(page.get_by_role("button", name=DELETE_RE)).first
+    if not item.count():
+        raise UploadError(f"No Delete in the menu (shown: {page.evaluate(VISIBLE_ITEMS_JS)}). Run 'inspect'.")
+    if not confirm:
+        print("  Preview only: would delete. Add --yes to delete.")
+        return
+    item.click(timeout=10000)
+    page.wait_for_timeout(1500)
+    # The site asks in a banner: "Hold up - are you sure you want to delete this transfer?" [Delete] [Cancel]
+    delete_button = page.get_by_role("button", name="Delete", exact=True)
+    banner = page.locator("div", has_text=re.compile(r"sure you want to delete", re.I)).filter(has=delete_button).last
+    yes = banner.get_by_role("button", name="Delete", exact=True)
+    if yes.count() != 1:
+        raise UploadError(f"Delete confirmation not found (shown: {page.evaluate(VISIBLE_ITEMS_JS)}).")
+    yes.click(timeout=10000)
+    page.wait_for_timeout(5000)
+    page.goto(link, timeout=90000)
+    page.wait_for_timeout(5000)
+    if re.search(r"/downloads/[0-9a-f]{20,}", page.url) and not GONE_RE.search(page.inner_text("body")):
+        raise UploadError(f"{link}: still opens after delete. Check your transfers on the site.")
+    print("  Deleted: the link no longer opens the files.")
+
+
+def run_delete(args):
+    from playwright.sync_api import sync_playwright
+
+    links = [l.strip() for l in args.links]
+    bad = [l for l in links if not re.fullmatch(r"https://we\.tl/[\w-]+", l)]
+    if bad:
+        raise UploadError(f"Give short links like https://we.tl/t-xxxx, not: {bad}")
+    with sync_playwright() as p:
+        context = open_context(p, args, headless=not args.show)
+        try:
+            page = fresh_page(context)
+            for link in links:
+                try:
+                    delete_one(page, link, args.yes)
+                finally:
+                    if args.screenshot:
+                        page.screenshot(path=args.screenshot)
+        finally:
+            context.close()
+
+
 def run_inspect(args):
     from playwright.sync_api import sync_playwright
 
@@ -297,9 +374,14 @@ def main(argv=None):
     up.add_argument("--screenshot", help="save a picture of the final page")
     up.add_argument("--page-timeout", type=int, default=30, help="seconds to wait for the upload form")
     up.add_argument("--wait-minutes", type=int, default=60, help="how long to wait for the link")
+    rm = sub.add_parser("delete", help="delete your own transfers by their share links")
+    rm.add_argument("links", nargs="+", metavar="link")
+    rm.add_argument("--yes", action="store_true", help="really delete (without it: preview only)")
+    rm.add_argument("--screenshot", help="save a picture of the last page")
     args = parser.parse_args(argv)
     try:
-        {"login": run_login, "inspect": run_inspect, "upload": run_upload}[args.command](args)
+        {"login": run_login, "inspect": run_inspect, "upload": run_upload,
+         "delete": run_delete}[args.command](args)
     except UploadError as error:
         print("Error:", error, file=sys.stderr)
         return 1

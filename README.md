@@ -98,6 +98,18 @@ python wetransfer_upload.py upload "Site Photos" "summary.xlsx" "letter.pdf" --t
 - To skip them, the tool uploads a temporary copy of that folder, so you need free disk space for it.
 - Empty files stop the upload, and the tool names them. Empty sub-folders are not sent.
 - Preview first. The picture shows each folder with its number of items.
+- If the site says the path is too long, give the top folder a shorter name.
+
+### Delete old transfers
+
+```bash
+python wetransfer_upload.py delete https://we.tl/t-AAAA https://we.tl/t-BBBB
+python wetransfer_upload.py delete https://we.tl/t-AAAA https://we.tl/t-BBBB --yes
+```
+
+- Without `--yes` it only shows the title, file count and size of each transfer. Nothing is deleted.
+- With `--yes` it deletes each one, then opens the link again to check it no longer gives the files.
+- It works only on transfers in your own account (Sent). A deleted transfer cannot be brought back.
 
 ## Options
 
